@@ -43,7 +43,7 @@
 
 ## 003 — Custom dataclass for recording square occupancy
 **Date:**       2026-09-28
-**Status:**     Accepted
+**Status:**     Superseded by 005
 
 **Context:**    Trying to choose a data type that can effectively reflect what the camera observes and be compared against a predicted board
 
@@ -190,3 +190,95 @@
 * **Confidence is always 1.0 and isn't asserted in tests.** With perfect inputs it carries no information. Its meaning will be defined once Phase 3 produces real readings.
 * **Tests assert individual `Result` fields** rather than comparing whole objects, so giving confidence a real value in Phase 3 won't break every test.
 * **Tests write every after-occupancy by hand**, rather than generating it by pushing moves with python-chess, so the expected results don't come from the same library the matcher uses.
+
+
+## 010 — Overhead room lighting for baseline recordings
+**Date:**       2026-11-13
+**Status:**     Accepted
+
+**Context:**    The first setup used a warm desk lamp, with dim daylight through thin curtains. The lamp lit the board unevenly and cast long piece shadows across neighbouring squares. Daylight drifts over a 1–2 hour game, which locked exposure would record as brightness change. The two sources also mixed warm and cool colour temperatures, so no single white balance suited the whole board.
+
+**Decision:**   Use the overhead ceiling light only, with the lamp off and curtains drawn. Record in the evening where possible, to minimise daylight leaking through the thin curtains.
+
+**Alternatives considered:**
+* **Option 1: Desk lamp**
+    * + Bright, easy to position
+    * - Single close source, producing long directional shadows over neighbouring squares
+    * - Warm colour temperature clashing with daylight
+* **Option 2: Add a fill light**
+    * + More light, allowing lower noise and fewer shadows
+    * - Moves away from "ordinary room lighting", which the success criteria target
+    * - Kept in reserve if Phase 3 shows that noise matters
+
+**Consequences:**
+* Piece shadows were negligible under the overhead light, compared with pronounced shadows under the lamp.
+* This defines the "normal indoor lighting" baseline; Phase 6 varies lighting deliberately.
+* An overhead source near the camera axis can cause glare, and the phone and arm can shadow the board. Check the preview before each recording.
+* Daylight leakage isn't fully controlled; record the time of day in the manifest.
+
+
+## 011 — Locked Pro Video camera configuration
+**Date:**       2026-11-13
+**Status:**     Accepted
+
+**Context:**    Automatic exposure, focus and white balance re-adjust whenever the scene changes, for example a hand entering the frame. To the occupancy stage, any such adjustment looks like a change on the board. Calibration is also only valid for one fixed lens state.
+
+**Decision:**   Galaxy S25 at ~75 cm in Pro video mode, with every automatic setting locked:
+* 1× main lens, 1080p, 16:9, 30 fps, portrait orientation (aligns the long side of the frame with the desk edge; a constraint of the current space)
+* Stabilisation off
+* Manual focus 0.69; focus peaking showed both the board surface and the top of a bishop in focus
+* Shutter 1/50 s: a whole number of 100 Hz flicker cycles from UK mains lighting
+* ISO 800: the brightest setting that left comfortable headroom on the histogram
+* White balance 2900 K, set against white paper
+
+Settings were confirmed to persist after closing and reopening the camera app. Focus is never changed: intrinsics depend on the lens state (zoom and focus), not on mount position, so moving the stand only changes extrinsics, which the homography recomputes.
+
+**Alternatives considered:**
+* **Option 1: Automatic camera mode**
+    * + No set-up
+    * - Exposure, focus and colour shifts appear as false board changes
+* **Option 2: Shutter 1/100 s**
+    * + Less motion blur
+    * - Half the light; motion blur barely matters, since only settled frames are analysed
+* **Option 3: ISO 1600**
+    * + Brighter image
+    * - White pieces close to clipping; ISO is gain applied after capture, so it doesn't collect more photons
+* **Option 4: Stabilisation on**
+    * - Electronic stabilisation crops and shifts frames, changing the geometry from frame to frame and breaking calibration
+
+**Consequences:**
+* Calibration is valid only at focus 0.69 on the 1× lens. If the focus slider is knocked, it must be reset and checked before recording.
+* Calibration was done on portrait frames. Recordings must also be portrait, or the intrinsics must be rotated to match: rotating the frame by 90° swaps the horizontal and vertical focal lengths and optical-centre coordinates.
+* Every recording's settings are recorded in `data/manifest.md`. Media stays out of git, so the manifest is the committed record of what each file is and how it was captured.
+* OpenCV 5.0.0 reads both clips as 1920×1080 portrait, matching the phone. This may depend on OpenCV version or backend; whether to check frame shape in code is still open.
+* Sensor noise at this light level may affect variance-based occupancy detection. Revisit in Phase 3, either by averaging settled frames or by adding light.
+
+
+## 012 — Calibration target: 25 mm chessboard, propped flat
+**Date:**       2026-11-13
+**Status:**     Accepted
+
+**Context:**    Camera calibration needs a target with exactly known geometry that stays perfectly flat, viewed at many positions and tilts across the frame.
+
+**Decision:**   An OpenCV chessboard of 10×7 squares (9×6 inner corners), with 25.0 mm squares and an overall size of 250 × 175 mm. It is taped by all edges to the closed folding chess board, so the pattern doesn't span the hinge, and **propped with its whole back supported, never hand-held**.
+
+Square size was measured with a tape over the 200 mm span between the first and last inner corners, and cross-checked against the overall dimensions (249.5 × 175 mm). A first reading of 195 mm disagreed with the overall size by far more than tape error; the cross-check caught it, and re-measurement gave 200 mm.
+
+Captured in two clips with identical settings: 16 poses, then 6 more to fill gaps at the top-right corner and the side edges. Each pose was held still for about 3 s. Together they cover the centre, all four corners, all four edges, two heights, and tilts about both axes.
+
+**Alternatives considered:**
+* **Option 1: Measure the square size with calipers**
+    * + Higher precision
+    * - Unnecessary: square size sets only the metric scale, not focal length, optical centre or distortion. ±0.5 mm over 200 mm (~0.25%) is ample
+* **Option 2: Mount on thin card**
+    * - Bends when picked up or tilted, silently degrading calibration
+* **Option 3: Hand-hold the mounted target**
+    * + Quick, and easy to reach every position
+    * - A straight-edge test showed a visible bow when held by one edge at 30–45°
+    * - Motion blur at 1/50 s
+
+**Consequences:**
+* Propping removes bending and motion blur, and makes each pose deliberate and repeatable.
+* An odd × even corner count means the pattern can't be confused with itself rotated 180°.
+* Pose lists are in `data/manifest.md`.
+* Next step: extract one sharp frame per pose. Per-frame reprojection error will show weak poses, which can be dropped rather than re-recorded.
