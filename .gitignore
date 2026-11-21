@@ -16,6 +16,7 @@ __pycache__/
 # Media stays local; only the manifest is tracked
 data/*
 !data/manifest.md
+!data/timestamps.csv
 
 # Scratch folder
 scratch/

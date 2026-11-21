@@ -1,0 +1,23 @@
+clip,time_s,pose
+test1.mp4,3,center flat
+test1.mp4,9,bottom flat
+test1.mp4,21,top flat
+test1.mp4,36,top angled-in
+test1.mp4,48,bottom right angled-in
+test1.mp4,59,bottom left angled-in
+test1.mp4,71,bottom middle angled-in
+test1.mp4,80,bottom left corner angled-in
+test1.mp4,86,top middle flat elevated
+test1.mp4,98,bottom middle flat elevated
+test1.mp4,127,top middle angled-in
+test1.mp4,137,bottom right corner angled-in
+test1.mp4,142,bottom right corner angled-in extreme
+test1.mp4,153,top middle angled-out
+test1.mp4,177,bottom right corner flat
+test1.mp4,187,top left corner angled-in
+test2.mp4,11,top right corner angled-in
+test2.mp4,22,top right corner flat
+test2.mp4,31,middle left flat
+test2.mp4,38,middle left angled-in
+test2.mp4,48,middle right angled-out
+test2.mp4,55,middle right flat

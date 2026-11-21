@@ -51,4 +51,6 @@ Poses:
 5. middle right angled-out
 6. middle right flat
 
+Timestamps for both test videos can be found in data/timestamps.csv
+
 OpenCV 5.0.0 reads both clips as 1920×1080 portrait.
