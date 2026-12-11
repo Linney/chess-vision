@@ -219,7 +219,7 @@
 
 ## 011 — Locked Pro Video camera configuration
 **Date:**       2026-11-13
-**Status:**     Accepted
+**Status:**     Accepted (orientation consequences superseded by 013)
 
 **Context:**    Automatic exposure, focus and white balance re-adjust whenever the scene changes, for example a hand entering the frame. To the occupancy stage, any such adjustment looks like a change on the board. Calibration is also only valid for one fixed lens state.
 
@@ -248,9 +248,9 @@ Settings were confirmed to persist after closing and reopening the camera app. F
 
 **Consequences:**
 * Calibration is valid only at focus 0.69 on the 1× lens. If the focus slider is knocked, it must be reset and checked before recording.
-* Calibration was done on portrait frames. Recordings must also be portrait, or the intrinsics must be rotated to match: rotating the frame by 90° swaps the horizontal and vertical focal lengths and optical-centre coordinates.
+* ~~Calibration was done on portrait frames. Recordings must also be portrait, or the intrinsics must be rotated to match.~~ Superseded by 013: the pipeline reads raw sensor frames, so calibration no longer depends on how the phone tags orientation.
 * Every recording's settings are recorded in `data/manifest.md`. Media stays out of git, so the manifest is the committed record of what each file is and how it was captured.
-* OpenCV 5.0.0 reads both clips as 1920×1080 portrait, matching the phone. This may depend on OpenCV version or backend; whether to check frame shape in code is still open.
+* ~~OpenCV 5.0.0 reads both clips as 1920×1080 portrait, matching the phone; whether to check frame shape in code is still open.~~ Superseded by 013: frames are read raw (1080×1920 landscape) and their shape is checked when each clip is opened.
 * Sensor noise at this light level may affect variance-based occupancy detection. Revisit in Phase 3, either by averaging settled frames or by adding light.
 
 
@@ -282,3 +282,91 @@ Captured in two clips with identical settings: 16 poses, then 6 more to fill gap
 * An odd × even corner count means the pattern can't be confused with itself rotated 180°.
 * Pose lists are in `data/manifest.md`.
 * Next step: extract one sharp frame per pose. Per-frame reprojection error will show weak poses, which can be dropped rather than re-recorded.
+
+
+## 013 — Read raw sensor frames, ignoring the phone's rotation tag
+**Date:**       2026-11-21
+**Status:**     Accepted
+
+**Context:**    The second calibration clip appeared upside down compared with the first. The phone stores landscape sensor pixels and writes a rotation tag telling players how to display them; pointing straight down, it can't tell which way is "up", so the tag differed between recordings (270° for test1, 90° for test2). OpenCV obeys the tag by default. With auto-rotation switched off, the raw frames of both clips were identical in orientation, so the flip existed only in the tag. Calibrating on a mix of rotated and unrotated frames would silently blend two inconsistent geometries, and any future recording could flip the same way.
+
+**Decision:**   Every video is opened through one function, `open_video`, which switches OpenCV's auto-rotation off before reading anything. It then reads the first frame and raises an error unless its shape is exactly `(1080, 1920, 3)` (1080 high, 1920 wide, 3 channels). All processing happens in the sensor's own landscape orientation.
+
+**Alternatives considered:**
+* **Option 1: Keep auto-rotation and rotate test2 back by hand**
+    * + Fixes today's clip
+    * - A per-file patch: the next flipped recording needs another one
+* **Option 2: Keep auto-rotation and normalise every clip to one chosen tag in code**
+    * + Frames look the way they did on the phone
+    * - Logic to undo the phone's guesswork, when the guesswork can simply be bypassed
+
+**Consequences:**
+* Intrinsics belong to the sensor, so one calibration stays valid however the phone was held or tagged. A user never has to say whether they recorded in portrait or landscape.
+* Which corner is a1 is worked out later from the known starting position, not from frame orientation.
+* Debug images look rotated compared with the phone's display. Pose names in the manifest describe the phone's view, not positions in the raw frame.
+* The shape check catches a future OpenCV version or backend that ignores the auto-rotation setting.
+* The expected shape is hard-coded to 1080p, matching the success criteria. Cameras recording at other resolutions are a known limitation.
+
+
+## 014 — Calibration frame extraction from manual timestamps
+**Date:**       2026-11-21
+**Status:**     Accepted
+
+**Context:**    Calibration needs one sharp, still frame per pose from the two clips. Calibration is part of the product, not a one-off chore: anyone using a different camera has to calibrate their own.
+
+**Decision:**   `frame_extractor` (in `chess_vision/frames.py`) reads `data/timestamps.csv`, with columns `clip`, `time_s` (seconds, decimals allowed) and `pose`. For each clip named in the CSV it opens the clip once, clears that clip's old PNGs (only after it opens successfully), then saves one frame per pose as `data/frames/<clip>/<clip>-<time_s>-<pose>.png`, with spaces in pose names replaced by underscores. Problems with a clip or a pose are recorded with a reason and the run carries on; the function returns a report of saved paths and failures rather than printing.
+
+**Alternatives considered:**
+* **Option 1: Sample frames at intervals and keep those where the pattern is detected**
+    * + Automatic
+    * - Near-duplicate frames per pose (longer holds count for more) and blurry transition frames needing extra filtering
+* **Option 2: Automatic stillness detection**
+    * - Phase 4 machinery; over-engineering for calibration
+* **Option 3: Timestamps inside the markdown manifest**
+    * - Code would have to parse free-form prose; one reformatted line could silently skip a pose
+* **Option 4: `mmss` timestamps such as `0136`**
+    * - Ambiguous (1:36 or 136 s), mangled by spreadsheets, awkward with decimals
+* **Option 5: Average several frames around each timestamp**
+    * + Less sensor noise
+    * - Any movement in the window blurs the corners; single frames with sub-pixel detection are standard. Revisit only if per-frame errors show noise matters
+* **Option 6: JPEG output**
+    * - Adds compression artefacts on exactly the edges where corners are detected; PNG is lossless
+* **Option 7: Keep old frames (suffixes or `.old` backups) on re-run**
+    * - Duplicates would be counted twice in calibration, silently biasing it; frames are derived data that the clip and CSV can always regenerate
+
+**Consequences:**
+* The CSV is committed (a `.gitignore` exception); frames are not.
+* Re-running gives the same result: a mislabelled frame from an earlier run was removed automatically when the CSV was corrected.
+* Every frame is still checked by eye. One frame with a hand over the pattern was fixed by moving its timestamp 1 s.
+* Clip duration comes from metadata estimates (frame count ÷ fps), so a time near the very end can pass the range check and still fail to read; that is caught and reported.
+* `frames.py` was refactored into plain, commented code with two small helpers (`read_timestamps`, `clear_old_frames`), with no change in behaviour.
+
+
+## 015 — Calibration pattern detection with findChessboardCornersSB
+**Date:**       2026-12-11
+**Status:**     Accepted
+
+**Context:**    Calibration needs all 54 inner corners of the pattern at sub-pixel accuracy in each frame, and a way to check the detections by eye.
+
+**Decision:**   In `chess_vision/corners.py`:
+* `detect_corners(img, pattern_size)` takes one image as a NumPy array, converts it to greyscale if it has 3 dimensions, runs `findChessboardCornersSB`, and returns the corners in OpenCV's own shape `(54, 1, 2)`, or `None` if the whole pattern wasn't found.
+* `draw_corners` saves an overlay for every readable frame to `data/overlays/`: `<frame>-detected.png` with the corners drawn, or `<frame>-undetected.png` unmarked.
+* `detect_corners_in_folder(img_dir="data/frames", pattern_size=(9, 6), overlay_dir="data/overlays")` clears old overlays once, processes every PNG one folder down in sorted order, and returns a report of `(path, corners)` for successes and `(path, reason)` for failures.
+
+**Alternatives considered:**
+* **Option 1: `findChessboardCorners` followed by `cornerSubPix`**
+    * + The classic method used in most tutorials
+    * - Two steps, with more parameters to choose (search window, stopping criteria); generally less robust to blur and noise
+* **Option 2: Take a file path instead of an image array**
+    * - Would only work on saved files; an array also works on frames straight from video and on synthetic test images
+* **Option 3: Reshape corners to `(54, 2)`**
+    * + Easier to read
+    * - Every downstream OpenCV function expects `(N, 1, 2)`, so it would be reshaped straight back
+* **Option 4: No overlay for failed frames**
+    * - Saving them unmarked puts all results side by side and makes failures easy to inspect
+
+**Consequences:**
+* 20 of 22 frames detected, each with all 54 corners. Both failures (test1-177 and test1-187) had the pattern running off the frame edge.
+* The report keeps each frame's corners, so calibration can use them without detecting again.
+* Overlays live outside `data/frames/`, so they can never be read as calibration frames.
+* Coverage must be judged in raw frame coordinates: test1-187 ("top left corner") actually sits at the top right of the raw frame. Whether that region needs re-recording is still to be decided.

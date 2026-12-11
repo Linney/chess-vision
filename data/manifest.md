@@ -53,4 +53,20 @@ Poses:
 
 Timestamps for both test videos can be found in data/timestamps.csv
 
-OpenCV 5.0.0 reads both clips as 1920×1080 portrait.
+Orientation:
+The phone tags test1 as rotated 270° and test2 as rotated 90°; the raw pixels are identical in orientation.
+The pipeline reads raw frames with auto-rotation off (decision 013): 1080 high × 1920 wide, landscape.
+Pose names describe the phone's portrait view, so positions in the raw frames are rotated from the names
+(e.g. test1 pose 16 "top left corner" sits at the top right of the raw frame).
+
+Frame extraction (decision 014):
+22 frames extracted to data/frames/test1/ and data/frames/test2/ (not in git).
+One test2 timestamp moved +1 s to avoid a hand over the pattern.
+
+Corner detection (decision 015):
+Pattern found in 20 of 22 frames, all with 54 corners. Overlays in data/overlays/ (not in git).
+Not detected (pattern runs off the frame edge):
+- test1 pose 15, bottom right corner flat (test1-177)
+- test1 pose 16, top left corner angled-in (test1-187)
+
+Backup: raw videos backed up to [location].
